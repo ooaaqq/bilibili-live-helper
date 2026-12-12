@@ -149,3 +149,17 @@ async fn danmaku_pauses_on_live_transition_without_resetting_the_daily_budget() 
     assert_eq!(runner.store.progress(&day, 2)?.danmaku_attempted, 1);
     Ok(())
 }
+#[test]
+fn scheduler_wakes_for_earliest_event_or_shanghai_midnight() {
+    use tokio::time::{Duration, Instant};
+    let now = Instant::now();
+    let after = |s| now + Duration::from_secs(s);
+    let next =
+        |ts, watch, action, notify| super::next_deadline(now, ts, after(60), watch, action, notify);
+    assert_eq!(next(0, None, None, None), after(60));
+    assert_eq!(next(0, Some(after(5)), Some(10), None), after(5));
+    assert_eq!(next(0, None, Some(20), Some(10)), after(10));
+    assert_eq!(next(0, None, Some(3), Some(10)), after(3));
+    assert_eq!(next(100, None, None, Some(0)), now);
+    assert_eq!(next(16 * 3600 - 1, None, None, None), after(1));
+}

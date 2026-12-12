@@ -8,6 +8,23 @@ use anyhow::Result;
 use std::time::Duration;
 use tokio::time::Instant;
 
+fn next_deadline(
+    now: Instant,
+    timestamp: i64,
+    poll: Instant,
+    heartbeat: Option<Instant>,
+    action: Option<i64>,
+    notification: Option<i64>,
+) -> Instant {
+    let midnight = timestamp + 86400 - (timestamp + 8 * 3600).rem_euclid(86400);
+    let due = [action, notification]
+        .into_iter()
+        .flatten()
+        .fold(midnight, i64::min);
+    let wall = now + Duration::from_secs(due.saturating_sub(timestamp).max(0) as u64);
+    poll.min(heartbeat.unwrap_or(poll)).min(wall)
+}
+
 struct Watch {
     uid: i64,
     room: i64,
@@ -65,10 +82,19 @@ impl Runner {
             .lef
             .as_ref()
             .and_then(|lef| lef.start_bridge(opening_sender));
+        self.store.rollover(&self.day, self.config.ntfy.is_some())?;
+        let mut wake = Instant::now();
         loop {
             // Finish a possibly delivered request before shutdown. Its reservation
             // is durable even if systemd ultimately kills the process.
-            tokio::select! {biased;_=term.recv()=>return Ok(()),result=tokio::signal::ctrl_c()=>{result?;return Ok(())},Some(())=opening.recv()=>self.poll=Instant::now(),_=tokio::time::sleep(Duration::from_millis(100))=>{}}
+            tokio::select! {
+                biased;
+                _ = term.recv() => return Ok(()),
+                result = tokio::signal::ctrl_c() => { result?; return Ok(()); },
+                Some(()) = opening.recv() => self.poll = Instant::now(),
+                _ = tokio::time::sleep_until(wake) => {}
+            }
+            wake = Instant::now();
             let current = day(now())?.to_string();
             if current != self.day {
                 self.watch = None;
@@ -76,8 +102,8 @@ impl Runner {
                 self.danmaku_rooms.clear();
                 self.poll = Instant::now();
                 self.day = current;
+                self.store.rollover(&self.day, self.config.ntfy.is_some())?;
             }
-            self.store.rollover(&self.day, self.config.ntfy.is_some())?;
             if Instant::now() >= self.poll {
                 let result = async {
                     self.api.login().await?;
@@ -148,7 +174,9 @@ impl Runner {
                     candidates.push((p.danmaku_due.max(danmaku_due), room.uid, Action::Danmaku));
                 }
             }
-            candidates.sort_by_key(|(due, uid, _)| (*due, *uid));
+            let next = candidates
+                .into_iter()
+                .min_by_key(|(due, uid, _)| (*due, *uid));
             if let Some(watch) = &self.watch
                 && Instant::now() >= watch.due
             {
@@ -168,10 +196,24 @@ impl Runner {
                             watch.started + Duration::from_secs(watch.seconds.unsigned_abs());
                     }
                 }
-            } else if let Some((due, uid, action)) = candidates.into_iter().next()
+            } else if let Some((due, uid, action)) = next
                 && due <= timestamp
             {
                 self.execute(uid, action).await?;
+            } else {
+                let notification = if self.config.ntfy.is_some() {
+                    self.store.next_notification()?
+                } else {
+                    None
+                };
+                wake = next_deadline(
+                    Instant::now(),
+                    timestamp,
+                    self.poll,
+                    self.watch.as_ref().map(|w| w.due),
+                    next.map(|v| v.0),
+                    notification,
+                );
             }
         }
     }

@@ -337,6 +337,11 @@ impl Store {
         tx.commit()?;
         Ok(failures)
     }
+    pub fn next_notification(&self) -> Result<Option<i64>> {
+        Ok(self
+            .db
+            .query_row("SELECT MIN(due) FROM outbox", [], |row| row.get(0))?)
+    }
     pub fn pending(&self, now: i64) -> Result<Option<Message>> {
         Ok(self
             .db
