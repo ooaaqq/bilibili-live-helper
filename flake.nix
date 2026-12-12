@@ -16,7 +16,20 @@
     {
       packages.${system}.default = package;
       nixosModules.default = import ./module.nix { inherit package; };
-      checks.${system}.default = package;
+      checks.${system} = package.checks // {
+        inherit package;
+      };
+      devShells.${system}.default = pkgs.mkShell {
+        inputsFrom = [ package ];
+        packages = with pkgs; [
+          cargo
+          rustc
+          rustfmt
+          clippy
+          nixfmt
+        ];
+
+      };
       formatter.${system} = pkgs.writeShellApplication {
         name = "format-bilibili-live-helper";
         runtimeInputs = with pkgs; [

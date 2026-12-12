@@ -267,10 +267,10 @@ impl Store {
             Action::Watch(_) => {}
         }
         tx.commit()?;
-        self.complete(day, room, config)
+        self.complete(day, room, config).map(|_| ())
     }
-    pub fn complete(&mut self, day: &str, room: &Room, config: &Config) -> Result<()> {
-        let p = self.progress(day, room.uid)?;
+    pub fn complete(&mut self, day: &str, room: &Room, config: &Config) -> Result<Progress> {
+        let mut p = self.progress(day, room.uid)?;
         if !p.completed
             && p.likes_attempted >= config.like_request_count
             && p.danmaku_attempted >= config.danmaku_count
@@ -284,8 +284,9 @@ impl Store {
                 params![day, room.uid],
             )?;
             tx.commit()?;
+            p.completed = true;
         }
-        Ok(())
+        Ok(p)
     }
     pub fn health(&mut self, failure: Option<Failure>, notify: bool) -> Result<i64> {
         let tx = self.db.transaction()?;

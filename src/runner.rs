@@ -105,43 +105,10 @@ impl Runner {
                 self.store.rollover(&self.day, self.config.ntfy.is_some())?;
             }
             if Instant::now() >= self.poll {
-                let result = async {
-                    self.api.login().await?;
-                    self.api.discover(&self.config.include_uids).await
-                }
-                .await;
-                // A network operation may cross midnight. Never apply its old
-                // room snapshot to the new day's jobs.
+                self.discover_rooms().await?;
                 if day(now())?.to_string() != self.day {
                     continue;
                 }
-                match result {
-                    Ok(discovery) => {
-                        self.refresh(discovery, now())?;
-                        if let Some(lef) = &self.lef {
-                            lef.observe(
-                                &self.notifier,
-                                &mut self.store,
-                                &self.rooms,
-                                &self.danmaku_rooms,
-                            )
-                            .await?;
-                        }
-                    }
-                    Err(failure) => {
-                        tracing::warn!(?failure, "poll failed; live jobs suspended");
-                        self.rooms.clear();
-                        self.danmaku_rooms.clear();
-                        self.watch = None;
-                        self.health.record(
-                            self.store
-                                .health(Some(failure), self.config.ntfy.is_some())?,
-                            &[],
-                        );
-                    }
-                }
-                self.poll = Instant::now()
-                    + Duration::from_secs((self.config.poll_interval_seconds).unsigned_abs());
             }
             if let Some(n) = &self.config.ntfy
                 && let Some(message) = self.store.pending(now())?
@@ -157,45 +124,11 @@ impl Runner {
             }
             self.schedule_watch()?;
             let timestamp = now();
-            // Earliest due first; each room/action advances its own clock.
-            let mut candidates = Vec::new();
-            let danmaku_due = self.store.danmaku_due()?;
-            for room in &self.rooms {
-                self.store.complete(&self.day, room, &self.config)?;
-                let p = self.store.progress(&self.day, room.uid)?;
-                if p.likes_attempted < self.config.like_request_count {
-                    candidates.push((p.likes_due, room.uid, Action::Like));
-                }
-            }
-            for room in &self.danmaku_rooms {
-                self.store.complete(&self.day, room, &self.config)?;
-                let p = self.store.progress(&self.day, room.uid)?;
-                if p.danmaku_attempted < self.config.danmaku_count {
-                    candidates.push((p.danmaku_due.max(danmaku_due), room.uid, Action::Danmaku));
-                }
-            }
-            let next = candidates
-                .into_iter()
-                .min_by_key(|(due, uid, _)| (*due, *uid));
+            let next = self.next_action()?;
             if let Some(watch) = &self.watch
                 && Instant::now() >= watch.due
             {
-                self.execute(watch.uid, Action::Watch(watch.seconds))
-                    .await?;
-                // A late heartbeat reports only the scheduled interval, never
-                // network or event-loop delays as fabricated viewing time.
-                if let Some(watch) = &mut self.watch {
-                    let p = self.store.progress(&self.day, watch.uid)?;
-                    let remaining = (self.config.watch_minutes * 60 - p.watch_attempted).max(0);
-                    if remaining == 0 {
-                        self.watch = None;
-                    } else {
-                        watch.seconds = remaining.min(self.config.heartbeat_interval_seconds);
-                        watch.started = Instant::now();
-                        watch.due =
-                            watch.started + Duration::from_secs(watch.seconds.unsigned_abs());
-                    }
-                }
+                self.heartbeat(watch.uid, watch.seconds).await?;
             } else if let Some((due, uid, action)) = next
                 && due <= timestamp
             {
@@ -216,6 +149,89 @@ impl Runner {
                 );
             }
         }
+    }
+    async fn discover_rooms(&mut self) -> Result<()> {
+        let result = async {
+            self.api.login().await?;
+            self.api.discover(&self.config.include_uids).await
+        }
+        .await;
+        // A network operation may cross midnight. Never apply its old
+        // room snapshot to the new day's jobs.
+        if day(now())?.to_string() != self.day {
+            return Ok(());
+        }
+        match result {
+            Ok(discovery) => {
+                self.refresh(discovery, now())?;
+                if let Some(lef) = &self.lef {
+                    lef.observe(
+                        &self.notifier,
+                        &mut self.store,
+                        &self.rooms,
+                        &self.danmaku_rooms,
+                    )
+                    .await?;
+                }
+            }
+            Err(failure) => {
+                tracing::warn!(?failure, "poll failed; live jobs suspended");
+                self.rooms.clear();
+                self.danmaku_rooms.clear();
+                self.watch = None;
+                self.health.record(
+                    self.store
+                        .health(Some(failure), self.config.ntfy.is_some())?,
+                    &[],
+                );
+            }
+        }
+        self.poll = Instant::now()
+            + Duration::from_secs((self.config.poll_interval_seconds).unsigned_abs());
+
+        Ok(())
+    }
+    fn next_action(&mut self) -> Result<Option<(i64, i64, Action)>> {
+        // Earliest due first; each room/action advances its own clock.
+        let mut next = None;
+        let mut consider = |due, uid, action| {
+            if next.is_none_or(|(d, u, _)| (due, uid) < (d, u)) {
+                next = Some((due, uid, action));
+            }
+        };
+        let danmaku_due = self.store.danmaku_due()?;
+        for room in &self.rooms {
+            let p = self.store.complete(&self.day, room, &self.config)?;
+            if p.likes_attempted < self.config.like_request_count {
+                consider(p.likes_due, room.uid, Action::Like);
+            }
+        }
+        for room in &self.danmaku_rooms {
+            let p = self.store.complete(&self.day, room, &self.config)?;
+            if p.danmaku_attempted < self.config.danmaku_count {
+                consider(p.danmaku_due.max(danmaku_due), room.uid, Action::Danmaku);
+            }
+        }
+
+        Ok(next)
+    }
+    async fn heartbeat(&mut self, uid: i64, seconds: i64) -> Result<()> {
+        self.execute(uid, Action::Watch(seconds)).await?;
+        // A late heartbeat reports only the scheduled interval, never
+        // network or event-loop delays as fabricated viewing time.
+        if let Some(watch) = &mut self.watch {
+            let p = self.store.progress(&self.day, watch.uid)?;
+            let remaining = (self.config.watch_minutes * 60 - p.watch_attempted).max(0);
+            if remaining == 0 {
+                self.watch = None;
+            } else {
+                watch.seconds = remaining.min(self.config.heartbeat_interval_seconds);
+                watch.started = Instant::now();
+                watch.due = watch.started + Duration::from_secs(watch.seconds.unsigned_abs());
+            }
+        }
+
+        Ok(())
     }
     fn refresh(&mut self, discovery: crate::api::Discovery, timestamp: i64) -> Result<()> {
         if !discovery.unavailable.is_empty() {

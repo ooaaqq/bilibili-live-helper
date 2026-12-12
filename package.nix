@@ -17,14 +17,6 @@ let
         ./config.example.yaml
       ];
     };
-    nativeCheckInputs = [
-      pkgs.clippy
-      pkgs.rustfmt
-    ];
-    preCheck = ''
-      cargo fmt --all --check
-      cargo clippy --offline --locked --release --all-targets -- -D warnings
-    '';
     nativeBuildInputs = with pkgs; [
       cmake
       git
@@ -40,10 +32,18 @@ let
     ];
     env.SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
   };
+  args = common // {
+    cargoArtifacts = craneLib.buildDepsOnly (common // { doCheck = false; });
+  };
   package = craneLib.buildPackage (
-    common
+    args
     // {
-      cargoArtifacts = craneLib.buildDepsOnly (builtins.removeAttrs common [ "preCheck" ]);
+      doCheck = false;
+      passthru.checks = {
+        format = craneLib.cargoFmt { inherit (common) src pname version; };
+        clippy = craneLib.cargoClippy (args // { cargoClippyExtraArgs = "--all-targets -- -D warnings"; });
+        tests = craneLib.cargoTest args;
+      };
       postInstall = ''
         wrapProgram "$out/bin/bilibili-live-helper" --set SSL_CERT_FILE "$SSL_CERT_FILE"
       '';
