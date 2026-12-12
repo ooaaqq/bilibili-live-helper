@@ -1,4 +1,4 @@
-{ package }:
+{ package, healthProbe }:
 { lib, config, ... }:
 let
   cfg = config.services.bilibili-live-helper;
@@ -12,6 +12,16 @@ in
       description = "The public Bilibili Live Helper YAML configuration.";
     };
 
+    healthProbe = lib.mkOption {
+      type = lib.types.path;
+      readOnly = true;
+      default = healthProbe;
+    };
+    healthPath = lib.mkOption {
+      type = lib.types.str;
+      readOnly = true;
+      default = "/healthz";
+    };
     healthPort = lib.mkOption {
       type = lib.types.port;
       default = 22365;
