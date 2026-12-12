@@ -2,15 +2,20 @@
   description = "bilibili-live-helper";
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable-small";
 
+  inputs.crane.url = "github:ipetkov/crane/v0.24.0";
   outputs =
-    { nixpkgs, ... }:
+    { crane, nixpkgs, ... }:
     let
       system = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${system};
-      package = import ./package.nix { inherit pkgs; };
+      package = import ./package.nix {
+        inherit pkgs;
+        craneLib = crane.mkLib pkgs;
+      };
     in
     {
       packages.${system}.default = package;
+      nixosModules.default = import ./module.nix { inherit package; };
       checks.${system}.default = package;
       formatter.${system} = pkgs.writeShellApplication {
         name = "format-bilibili-live-helper";
@@ -20,7 +25,7 @@
           rustfmt
         ];
         text = ''
-          nixfmt flake.nix package.nix
+          nixfmt flake.nix package.nix module.nix
           cargo fmt
         '';
       };
