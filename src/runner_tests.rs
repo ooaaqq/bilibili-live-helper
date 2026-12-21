@@ -47,8 +47,7 @@ fn watching_uses_one_slot_in_priority_order_and_never_repeats_reserved_time() ->
 }
 
 #[tokio::test]
-async fn partial_discovery_keeps_other_tasks_running_and_all_unknown_remains_unhealthy()
--> Result<()> {
+async fn partial_discovery_keeps_other_tasks_running_and_all_unknown_stops_work() -> Result<()> {
     use crate::api::{Discovery, decode_rooms};
     use serde_json::json;
     let mut config: Config = serde_yaml_ng::from_str(include_str!("../config.example.yaml"))?;
@@ -59,9 +58,6 @@ async fn partial_discovery_keeps_other_tasks_running_and_all_unknown_remains_unh
     let store = Store::open(std::path::Path::new(":memory:"), &day)?;
     let api = Api::new("test-key".into(), &config)?;
     let mut runner = Runner::new(api, store, config)?;
-    let address = runner.health.start(0).await?;
-    let client = wreq::Client::new();
-    let url = format!("http://{address}/healthz");
     let room = json!({"room_id":10,"uname":"主播","title":"直播","live_status":1,"area_v2_id":1,"area_v2_parent_id":1});
     runner.refresh(decode_rooms(json!({"1":room,"2":room}), &[1, 2])?, now())?;
     runner.schedule_watch()?;
@@ -73,7 +69,6 @@ async fn partial_discovery_keeps_other_tasks_running_and_all_unknown_remains_unh
         runner.rooms.iter().map(|r| r.uid).collect::<Vec<_>>(),
         vec![1]
     );
-    assert_eq!(client.get(&url).send().await?.status().as_u16(), 200);
     for _ in 0..3 {
         runner.refresh(
             Discovery {
@@ -86,7 +81,6 @@ async fn partial_discovery_keeps_other_tasks_running_and_all_unknown_remains_unh
     runner.schedule_watch()?;
     assert!(runner.rooms.is_empty());
     assert!(runner.watch.is_none());
-    assert_eq!(client.get(&url).send().await?.status().as_u16(), 503);
     runner.refresh(
         Discovery {
             offline: vec![1, 2],
@@ -94,7 +88,6 @@ async fn partial_discovery_keeps_other_tasks_running_and_all_unknown_remains_unh
         },
         now(),
     )?;
-    assert_eq!(client.get(&url).send().await?.status().as_u16(), 200);
     Ok(())
 }
 

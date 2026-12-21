@@ -1,4 +1,4 @@
-{ package, healthProbe }:
+{ package }:
 { lib, config, ... }:
 let
   cfg = config.services.bilibili-live-helper;
@@ -12,20 +12,6 @@ in
       description = "The public Bilibili Live Helper YAML configuration.";
     };
 
-    healthProbe = lib.mkOption {
-      type = lib.types.path;
-      readOnly = true;
-      default = healthProbe;
-    };
-    healthPath = lib.mkOption {
-      type = lib.types.str;
-      readOnly = true;
-      default = "/healthz";
-    };
-    healthPort = lib.mkOption {
-      type = lib.types.port;
-      default = 22365;
-    };
     accessKeyPath = lib.mkOption { type = lib.types.str; };
     lefTokenPath = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
@@ -52,7 +38,6 @@ in
           "BILIBILI_LIVE_HELPER_CONFIG=/etc/bilibili-live-helper/config.yaml"
           "BILIBILI_LIVE_HELPER_ACCESS_KEY_FILE=%d/access_key"
           "BILIBILI_LIVE_HELPER_DATABASE=/var/lib/bilibili-live-helper/state.sqlite"
-          "BILIBILI_LIVE_HELPER_HEALTH_PORT=${toString cfg.healthPort}"
         ]
         ++ lib.optional (cfg.lefTokenPath != null) "BILIBILI_LIVE_HELPER_LEF_TOKEN_FILE=%d/lef";
         ExecStart = "${package}/bin/bilibili-live-helper run";
