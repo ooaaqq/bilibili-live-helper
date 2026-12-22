@@ -33,6 +33,7 @@ let
     env.SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
   };
   args = common // {
+    doInstallCargoArtifacts = false;
     cargoArtifacts = craneLib.buildDepsOnly (common // { doCheck = false; });
   };
   package = craneLib.buildPackage (
