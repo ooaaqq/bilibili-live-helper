@@ -1,6 +1,6 @@
 # Bilibili Live Helper
 
-单账户直播任务应用，原生 Rust 程序。开发工具由 infra 根 `nix develop` 提供。
+单账户直播任务应用，原生 Rust 程序。开发工具由 infra 根 `nix develop .#bilibili-live-helper` 提供。
 
 ## 配置与命令
 
@@ -65,7 +65,7 @@ Android 应用协议签名。
 
 ## 构建与生产
 
-运行 `nix build` 构建服务并执行格式检查、Clippy 和测试。部署仓库锁定本项目的 Git 提交，使用默认包。
+运行 `nix build ../../infra#bilibili-live-helper --override-input bilibili-live-helper .` 构建服务，使用 Cargo 执行格式检查、Clippy 和测试。部署仓库锁定本项目的 Git 提交，使用默认包。
 
 状态 schema 2 会原子升级 schema 1，保留当日进度、开播状态和通知；全局间隔用原有
 单房间最晚到期时间保守初始化。部署前停服备份数据库及 WAL；旧版本不能读取 schema

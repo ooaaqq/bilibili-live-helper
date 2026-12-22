@@ -1,4 +1,8 @@
-{ pkgs, craneLib }:
+{
+  pkgs,
+  craneLib,
+  devChecks,
+}:
 let
   manifest = builtins.fromTOML (builtins.readFile ./Cargo.toml);
   common = {
@@ -36,14 +40,17 @@ let
     doInstallCargoArtifacts = false;
     cargoArtifacts = craneLib.buildDepsOnly (common // { doCheck = false; });
   };
+  checkArgs = devChecks common;
   package = craneLib.buildPackage (
     args
     // {
       doCheck = false;
       passthru.checks = {
         format = craneLib.cargoFmt { inherit (common) src pname version; };
-        clippy = craneLib.cargoClippy (args // { cargoClippyExtraArgs = "--all-targets -- -D warnings"; });
-        tests = craneLib.cargoTest args;
+        clippy = craneLib.cargoClippy (
+          checkArgs // { cargoClippyExtraArgs = "--all-targets -- -D warnings"; }
+        );
+        tests = craneLib.cargoTest checkArgs;
       };
       postInstall = ''
         wrapProgram "$out/bin/bilibili-live-helper" --set SSL_CERT_FILE "$SSL_CERT_FILE"
