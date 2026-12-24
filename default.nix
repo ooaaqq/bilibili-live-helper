@@ -1,7 +1,7 @@
 {
   pkgs,
   craneLib,
-  devChecks,
+  rustDeps,
 }:
 let
   manifest = builtins.fromTOML (builtins.readFile ./Cargo.toml);
@@ -36,26 +36,30 @@ let
     ];
     env.SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
   };
-  args = common // {
-    doInstallCargoArtifacts = false;
-    cargoArtifacts = craneLib.buildDepsOnly (common // { doCheck = false; });
-  };
-  checkArgs = devChecks common;
+  deps = rustDeps { inherit common; };
+  inherit (deps) checkArgs;
   package = craneLib.buildPackage (
-    args
+    deps.releaseArgs
     // {
-      doCheck = false;
-      passthru.checks = {
-        format = craneLib.cargoFmt { inherit (common) src pname version; };
-        clippy = craneLib.cargoClippy (
-          checkArgs // { cargoClippyExtraArgs = "--all-targets -- -D warnings"; }
-        );
-        tests = craneLib.cargoTest checkArgs;
-      };
       postInstall = ''
         wrapProgram "$out/bin/bilibili-live-helper" --set SSL_CERT_FILE "$SSL_CERT_FILE"
       '';
     }
   );
 in
-package
+{
+  inherit (deps) cache;
+  packages.default = package;
+  nixosModules.default = import ./module.nix { inherit package; };
+  checks = {
+    format = craneLib.cargoFmt { inherit (common) src pname version; };
+    clippy = craneLib.cargoClippy (
+      checkArgs // { cargoClippyExtraArgs = "--all-targets -- -D warnings"; }
+    );
+    tests = craneLib.cargoTest checkArgs;
+  };
+  devShells.default = craneLib.devShell {
+    inputsFrom = [ package ];
+    packages = [ pkgs.nixfmt ];
+  };
+}
