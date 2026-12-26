@@ -5,21 +5,21 @@
 }:
 let
   manifest = builtins.fromTOML (builtins.readFile ./Cargo.toml);
+  fs = pkgs.lib.fileset;
+  sources = fs.unions [
+    ./Cargo.toml
+    ./Cargo.lock
+    ./src
+  ];
   common = {
     strictDeps = true;
     cargoExtraArgs = "--locked";
     pname = manifest.package.name;
     inherit (manifest.package) version;
     meta.mainProgram = manifest.package.name;
-    src = pkgs.lib.fileset.toSource {
+    src = fs.toSource {
       root = ./.;
-      fileset = pkgs.lib.fileset.unions [
-        ./Cargo.toml
-        ./Cargo.lock
-        ./tests
-        ./src
-        ./config.example.yaml
-      ];
+      fileset = sources;
     };
     nativeBuildInputs = with pkgs; [
       cmake
@@ -37,7 +37,16 @@ let
     env.SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
   };
   deps = rustDeps { inherit common; };
-  inherit (deps) checkArgs;
+  checkArgs = deps.checkArgs // {
+    src = fs.toSource {
+      root = ./.;
+      fileset = fs.unions [
+        sources
+        ./tests
+        ./config.example.yaml
+      ];
+    };
+  };
   package = craneLib.buildPackage (
     deps.releaseArgs
     // {
@@ -52,7 +61,7 @@ in
   packages.default = package;
   nixosModules.default = import ./module.nix { inherit package; };
   checks = {
-    format = craneLib.cargoFmt { inherit (common) src pname version; };
+    format = craneLib.cargoFmt { inherit (checkArgs) src pname version; };
     clippy = craneLib.cargoClippy (
       checkArgs // { cargoClippyExtraArgs = "--all-targets -- -D warnings"; }
     );

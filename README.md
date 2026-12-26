@@ -2,6 +2,9 @@
 
 单账户直播任务应用，原生 Rust 程序。开发工具由 infra 根 `nix develop .#bilibili-live-helper` 提供。
 
+The release build uses the Cargo manifests and `src/`. The checks also
+include `tests/` and `config.example.yaml` for offline fixture coverage.
+
 ## 配置与命令
 
 复制 `config.example.yaml` 为私有 `config.yaml`。`include_uids` 是主播清单，
