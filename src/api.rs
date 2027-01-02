@@ -75,6 +75,8 @@ impl Api {
         Ok(Self {
             client: Client::builder()
                 .emulation(Emulation::Chrome131)
+                // Only the read loop below may retry. Writes must be sent once.
+                .retry(wreq::retry::Policy::never())
                 .redirect(wreq::redirect::Policy::none())
                 .timeout(Duration::from_secs(
                     (config.request_timeout_seconds).unsigned_abs(),
